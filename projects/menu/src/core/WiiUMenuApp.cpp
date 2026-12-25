@@ -498,7 +498,7 @@ void WiiUMenuApp::saveCustomNames() const {
         j[key] = name;
     }
     std::error_code ec;
-    std::filesystem::create_directories("sdmc:/config/SwitchU", ec);
+    std::filesystem::create_directories("sdmc:/config/CardsNX", ec);
     std::ofstream(kCustomNamesPath) << j.dump(2);
 }
 
@@ -506,7 +506,7 @@ namespace {
 // Its own file rather than a settings.json key: AppConfig::save writes the
 // whole settings file from what it knows, so an older menu would forget every
 // hidden icon at its first save. An older menu leaves this file alone.
-constexpr const char* kHiddenAppsPath = "sdmc:/config/SwitchU/homenx_hidden.json";
+constexpr const char* kHiddenAppsPath = "sdmc:/config/CardsNX/homenx_hidden.json";
 }
 
 void WiiUMenuApp::loadHiddenApps() {
@@ -533,7 +533,7 @@ void WiiUMenuApp::saveHiddenApps() const {
         j[key] = name;
     }
     std::error_code ec;
-    std::filesystem::create_directories("sdmc:/config/SwitchU", ec);
+    std::filesystem::create_directories("sdmc:/config/CardsNX", ec);
     // Beside the real file, then swapped in: a half-written list would bring
     // every hidden icon back.
     const std::string staging = std::string(kHiddenAppsPath) + ".part";
