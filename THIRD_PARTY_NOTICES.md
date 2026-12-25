@@ -16,6 +16,19 @@ they were.
 
 ## Code built into HomeNX
 
+- **Switube**, copyright 2026 dl3g0, <https://github.com/dl3g0/Switube>, GPL-3.0-or-later.
+  HomeNX Media adapts the IPC definitions and background audio engine from upstream commit
+  `762d598ca2dc1d648590d5c884c7b4e377304f2f`. Corresponding source and the upstream license are
+  under `projects/media`; the IPC header is under `projects/common/include/switube`.
+  The native YouTube Music client and decoder in `projects/media/online` adapt Switube's
+  foreground engine for CardsNX. Both run inside HomeNX's own player and service.
+  The HomeNX foreground video player was written for this project, using Switube's FFmpeg
+  decode and output approach as a reference.
+- **FFmpeg**, <https://ffmpeg.org/>, supplied by devkitPro's `switch-ffmpeg` package.
+  HomeNX Media links libavformat, libavcodec, libswresample, libswscale and libavutil.
+  The package source and build configuration are available in
+  [devkitPro's portlibs repository](https://github.com/devkitPro/pacman-packages).
+
 | Component | Author | License |
 |---|---|---|
 | libnx | switchbrew | ISC |
@@ -44,6 +57,11 @@ Each component's full license text comes with its source code.
 - **Inter** (CardsNX and HomeNX), **Atkinson Hyperlegible**, **Baloo 2**, **Comfortaa**, **Fredoka**, **Lexend**,
   **Montserrat**, **Nunito**, **Patrick Hand**, **Poppins**, **Quicksand**, **Roboto**, **Rubik**,
   **Space Mono** and **VT323**: SIL Open Font License 1.1, by their authors (see `romfs/fonts/FONTS.txt`).
+- **Titan One**, **Bungee**, **Anton** and **Barlow Semi Condensed** (CardsNX's game styles, from Google Fonts):
+  SIL Open Font License 1.1, by their authors.
+- Game styles' backgrounds are downloaded from [Themezer](https://themezer.net) the first time a style is chosen
+  (themes by gmendezm and baptisteuh, a splash by its uploader), and Splatoon's and Persona's logos from
+  SteamGridDB; they aren't part of CardsNX and belong to their owners.
 - **DejaVu Sans**: the Bitstream Vera and DejaVu license.
 
 ## Downloaded while HomeNX runs (not shipped)
@@ -55,10 +73,12 @@ Each component's full license text comes with its source code.
 
 ## Sounds and music
 
-The HOME sounds and the four menu songs (`switch/SwitchU/sounds/`) came with the project HomeNX started from.
+The HOME sounds and the four menu songs (`switch/CardsNX/sounds/`) came with the project HomeNX started from.
 Wii U sounds and music are Nintendo's.
 
 ## Contributors
 
 - **PowerCmptr**: the HomeNX lock screen and Discord token sign-in
   ([ad3333m/homenx#5](https://github.com/ad3333m/homenx/pull/5)).
+
+Background WebM playback uses Matthew Gregan and contributors’ [nestegg](https://github.com/kinetiknz/nestegg) at commit `767aab25013acefbdcc6d68a2a7a2c9081303e3f`. Its ISC license and author list are included in `projects/media/vendor/nestegg/`.
