@@ -12,6 +12,7 @@
 #include "util/strings.h"
 
 #include <switch.h>
+#include <switchu/sd_commit.hpp>
 #include <arpa/inet.h>
 #include <netdb.h>
 #include <netinet/in.h>
@@ -30,7 +31,9 @@ namespace {
 
 // {"current": id, "accounts": [{id, username, global_name, avatar, token}],
 //  "signed_out": [ids]} — the same account shape as SwitchCord's accounts.json.
-constexpr const char* kAccountsPath = "sdmc:/config/SwitchU/discord.json";
+constexpr const char* kAccountsPath = "sdmc:/config/CardsNX/discord.json";
+constexpr const char* kAccountsTemp = "sdmc:/config/CardsNX/discord.json.tmp";
+constexpr const char* kAccountsBackup = "sdmc:/config/CardsNX/discord.json.bak";
 constexpr const char* kSwitchCordAccounts = "sdmc:/switch/SwitchCord/accounts.json";
 
 std::string readAll(const char* path) {
@@ -94,6 +97,7 @@ void DiscordService::beginShutdown() {
 // busy); the session, the store and the account stay, and the wake resumes
 // the session, so the open chat and the alerts of what came meanwhile stay.
 void DiscordService::sleep() {
+    if (m_pausedForSleep) return;
     m_pausedForSleep = started() && m_gateway;
     if (!m_pausedForSleep) return;
     DebugLog::log("[discord] pausing for the console's sleep");
@@ -164,12 +168,17 @@ void DiscordService::loadAccounts() {
             if (x.token == a.token || (!a.id.empty() && x.id == a.id)) return;
         m_accounts.push_back(std::move(a));
     };
-    for (const char* path : {kAccountsPath, kSwitchCordAccounts}) {
+    bool haveLocalAccounts = false;
+    for (const char* path : {kAccountsPath, kAccountsBackup, kAccountsTemp, kSwitchCordAccounts}) {
+        const bool local = path != kSwitchCordAccounts;
+        if (local && haveLocalAccounts) continue;
         const std::string text = readAll(path);
         if (text.empty()) continue;
         J::Doc doc = J::Parse(text);
         yyjson_val* root = J::Root(doc);
-        if (path == kAccountsPath) {
+        if (!yyjson_is_obj(root)) continue;
+        if (local) {
+            haveLocalAccounts = true;
             m_current = J::S(root, "current");
             for (yyjson_val* id : J::Arr(root, "signed_out"))
                 if (yyjson_is_str(id)) m_signedOut.push_back(yyjson_get_str(id));
@@ -199,15 +208,38 @@ void DiscordService::saveAccounts() const {
     }
     out += "]}\n";
     std::error_code ec;
-    std::filesystem::create_directories("sdmc:/config/SwitchU", ec);
-    std::ofstream(kAccountsPath, std::ios::trunc) << out;
+    std::filesystem::create_directories("sdmc:/config/CardsNX", ec);
+    std::ofstream file(kAccountsTemp, std::ios::trunc);
+    file << out;
+    file.close();
+    if (!file || !switchu::commitSdCard("Discord account temp")) {
+        DebugLog::log("[discord] could not stage account settings");
+        return;
+    }
+
+    if (std::filesystem::exists(kAccountsPath, ec)) {
+        const auto current = J::Parse(readAll(kAccountsPath));
+        if (yyjson_is_obj(J::Root(current))) {
+            std::filesystem::remove(kAccountsBackup, ec);
+            if (!ec) std::filesystem::rename(kAccountsPath, kAccountsBackup, ec);
+        } else {
+            std::filesystem::remove(kAccountsPath, ec);
+        }
+    }
+    if (!ec) std::filesystem::rename(kAccountsTemp, kAccountsPath, ec);
+    if (ec || !switchu::commitSdCard("Discord accounts")) {
+        DebugLog::log("[discord] could not commit account settings");
+        return;
+    }
+    std::filesystem::remove(kAccountsBackup, ec);
+    switchu::commitSdCard("Discord account backup cleanup");
 }
 
 void DiscordService::activate() {
     if (m_stopping) shutdown(); // stopped for a launch that didn't happen: start again
     if (m_started) return;
     m_started = true;
-    Log::Init("sdmc:/config/SwitchU/discord.log");
+    Log::Init("sdmc:/config/CardsNX/discord.log");
     // Sockets, nifm and curl: shared with the Theme Shop (initialised once).
     if (!themeshop::http::initialize()) {
         m_state = State::Failed;
@@ -218,7 +250,7 @@ void DiscordService::activate() {
     Async::Start();
     // The Discord overlay can't look addresses up itself (the console answers
     // "busy" in an overlay): HOME saves the addresses it needs, "host address"
-    // a line, in sdmc:/config/SwitchU/discord_hosts.txt.
+    // a line, in sdmc:/config/CardsNX/discord_hosts.txt.
     Async::Run(Async::Pool::Api, [] {
         std::string lines;
         for (const char* host : {"discord.com", "gateway.discord.gg", "cdn.discordapp.com", "media.discordapp.net",
@@ -235,7 +267,7 @@ void DiscordService::activate() {
             if (res) freeaddrinfo(res);
         }
         if (lines.empty()) return; // offline: keep the last ones
-        if (FILE* f = std::fopen("sdmc:/config/SwitchU/discord_hosts.txt", "w")) {
+        if (FILE* f = std::fopen("sdmc:/config/CardsNX/discord_hosts.txt", "w")) {
             std::fputs(lines.c_str(), f);
             std::fclose(f);
         }
@@ -1010,7 +1042,7 @@ bool DiscordService::hasSavedAccount() const {
 }
 
 // The Discord overlay can't afford the API's DM and server lists (most of a MB
-// of its 4 MB): HOME keeps them small in sdmc:/config/SwitchU/discord_lists.json
+// of its 4 MB): HOME keeps them small in sdmc:/config/CardsNX/discord_lists.json
 // for the account it's signed in as, written only when they change.
 void DiscordService::saveListsForOverlay() {
     m_listsNextTick = armGetSystemTick() + armNsToTicks(20'000'000'000ULL);
@@ -1054,7 +1086,7 @@ void DiscordService::saveListsForOverlay() {
     }
     out += "]}\n";
     if (out == m_savedLists) return;
-    if (FILE* f = std::fopen("sdmc:/config/SwitchU/discord_lists.json", "w")) {
+    if (FILE* f = std::fopen("sdmc:/config/CardsNX/discord_lists.json", "w")) {
         std::fputs(out.c_str(), f);
         std::fclose(f);
         m_savedLists = std::move(out);
