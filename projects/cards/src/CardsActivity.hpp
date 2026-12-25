@@ -1,9 +1,11 @@
 #pragma once
 #include "Audio.hpp"
 #include "Library.hpp"
+#include "VideoPlayer.hpp"
 #include "Mtp.hpp"
 #include "Settings.hpp"
 #include <switchu/lock_screen_policy.hpp>
+#include "Switube.hpp"
 #include "Spotify.hpp"
 
 #include <nxui/Activity.hpp>
@@ -79,6 +81,32 @@ private:
     void rebuildCustomPages();
     void openCustomPages();
     void openPagePicker();
+    // Show on HOME: a top button turned off, and where each one sits (the rest close up).
+    bool topHidden(int which) const;
+    float topX(int which) const;
+    // + > Pictures > Fit: a card's or background's picture moved and sized by hand.
+    bool m_fitOpen = false, m_fitBg = false;
+    std::uint64_t m_fitId = 0;
+    float m_fitZoom = 1.f, m_fitX = 0.f, m_fitY = 0.f, m_fitIn = 0.f, m_fitTouchX = 0.f, m_fitTouchY = 0.f;
+    bool m_fitDragging = false;
+    Settings::PictureFit fitOf(std::uint64_t id, bool background) const;
+    void openFit(const Game& g, bool background);
+    void updateFit();
+    void drawFit(nxui::Renderer& r);
+    // Grid view (the panel's grid button): the page's cards all at once, the pages as tabs (L / R).
+    // Its choice is the page's own (the shelf follows it, and its covers come as they do there).
+    bool m_gridOpen = false;
+    float m_gridIn = 0.f, m_gridScroll = 0.f;
+    int m_gridPos = 0;     // the tile chosen
+    int m_gridFolder = -1; // the folder open (m_settings.folders), -1: the page
+    struct GridItem {
+        int folder = -1, game = -1; // a folder, or a card of the page (its index)
+    };
+    std::vector<GridItem> gridItems();
+    void openGrid();
+    void gridOptions(GridItem item);
+    void updateGrid();
+    void drawGrid(nxui::Renderer& r);
     void editCustomPage(int page);
     void addToCustomPage(const Game& game);
     void openStorage();
@@ -93,7 +121,7 @@ private:
     void notifyCard(std::string title, std::string message, std::string glyph = "news");
     // The top bar's buttons, left to right.
     enum Top { kTopMenu, kTopDiscord, kTopSort, kTopUser, kTopPlayers, kTopBell, kTopMusic, kTopPower, kTopGear,
-               kTopCount };
+               kTopMore, kTopCount }; // (kTopMore: SmokeNX's more button)
     struct Art {
         std::unique_ptr<nxui::Texture> card, bg, icon;
         ArtKind kind = ArtKind::Banner, bgKind = ArtKind::Banner, iconKind = ArtKind::Icon;
@@ -101,6 +129,8 @@ private:
         std::uint64_t lastAccess = 0, selectedTick = 0;
         float cardIn = -10.f; // when it arrived (it fades in)
         float retryAt = 0.f;  // nothing came: asked again after this
+        bool iconAgain = false; // its plain icon came while another title picture search ran: its own is asked again
+        nxui::Color seed{0.f, 0.f, 0.f, 0.f}; // its main colour (Material 3's colours); a = 0: none yet
     };
     enum What { kCard, kBackground, kIcon, kLaunch }; // kLaunch: the art at full size, for the launch
     // The lists, read on a thread (HOME shows last time's at once).
@@ -140,6 +170,7 @@ private:
         bool again = false; // an icon for now: its title picture is asked for again
         std::vector<std::uint8_t> small; // a cover's very small copy (m_thumbs)
         int sw = 0, sh = 0;
+        nxui::Color seed{0.f, 0.f, 0.f, 0.f}; // a cover's or icon's main colour (Art::seed)
         int gen = 0;
     };
     // Bumped when every picture is let go (a Pictures setting changed): what was
@@ -164,6 +195,9 @@ private:
         std::function<std::string()> value;     // Choice / Info (and an Action's note)
         std::function<void(int)> change;        // Choice, Slider: -1 / +1; Toggle: flip
         std::function<float()> level;           // Toggle 0 / 1, Slider 0..1
+        std::string coverUrl;
+        bool mediaTrack = false;
+        std::function<void()> songOptions;
         const nxui::Texture* picture = nullptr; // a user's picture
         bool danger = false;                    // red (Delete)
         bool stay = false;                      // an action that keeps the popup open
@@ -277,7 +311,7 @@ private:
     // Starting things.
     void play();
     void launchGame(const Game& g);
-    void openNro(const std::string& path);
+    void openNro(const std::string& path, bool applet = false);
     void openNintendo(const Game& g);
     void openDiscord();
     void openBrowser();
@@ -307,6 +341,16 @@ private:
     };
     std::unique_ptr<nxui::Texture> m_wallTex;
     std::future<Pixels> m_wallJob;
+    // Settings > Customisation > Game style: HOME dressed as a game (its background downloaded from
+    // Themezer the first time, into config/CardsNX/gamestyles; Persona's stars drawn here).
+    std::unique_ptr<nxui::Texture> m_styleTex, m_logoTex; // (the logo: Splatoon's and Persona's, from SteamGridDB)
+    std::future<std::pair<Pixels, Pixels>> m_styleJob;     // (the background, the logo)
+    int m_styleLoaded = -1;
+    void loadGameStyle();
+    void drawGameStyleBack(nxui::Renderer& r);
+    nxui::Font m_fGame[5]; // each style's type for the game's name (loaded the first time it's drawn)
+    bool m_fGameTried[5] = {}, m_fGameOk[5] = {};
+    nxui::Font* gameFont();
     void loadWallpaper();
     void openWallpapers(bool lockScreen = false); // lockScreen: the lock screen's picture instead
     static Pixels pictureFrom(const std::vector<std::uint8_t>& data, int maxW);
@@ -321,11 +365,16 @@ private:
     std::string m_lockGameName;
     std::future<Pixels> m_lockJob;
     // Settings > Look > Lock screen: the time and date when the console wakes.
-    bool m_tv1080 = false; // Settings > Look > TV resolution (config/SwitchU/resolution.txt)
+    bool m_tv1080 = false; // Settings > Look > TV resolution (config/CardsNX/resolution.txt)
     bool m_locked = false, m_lockFonts = false;
     float m_lockIn = 0.f, m_unlockT = -1.f; // opening it: 0 -> 1, then it's gone
     float m_lockIdle = 0.f;                 // locked and ignored for this long
     bool m_musicPausedForLock = false;      // the lock screen paused the music
+    bool m_switubePausedForLock = false;
+    bool m_switubePausePendingForLock = false;
+#ifdef SWITCHU_MENU
+    bool m_bootMemoryWarning = false;
+#endif
     nxui::Font m_fLock, m_fLockDate;
     std::string m_date;
     void lock(bool shuffle = true); // (shuffle: a new wallpaper, if they rotate; not for a preview)
@@ -338,7 +387,7 @@ private:
     switchu::lockpw::Entry m_pw;
     void startPasswordSetup();
 #endif
-    bool closeEverything();
+    bool closeEverything(bool preserveMusicConnection = false);
 
     // Popups and screens.
     void openMenu(std::string title, std::vector<MenuItem> items);
@@ -348,35 +397,68 @@ private:
     bool m_musicOpen = false;
     float m_musicIn = 0.f, m_musicSpin = 0.f, m_musicBass = 0.f, m_musicListScroll = 0.f;
     int m_musicZone = 0, m_musicCol = 2, m_musicRow = 0; // zone 0 controls, 1 volume, 2 playlist
-    bool m_musicVolDrag = false;
+    bool m_musicVolDrag = false, m_musicSeekDrag = false, m_musicListDrag = false, m_musicListManualScroll = false;
+    float m_musicTouchStartY = 0.f, m_musicTouchLastY = 0.f;
+    int m_musicSeekTargetMs = -1;
     std::array<float, Audio::kBands> m_viz{};          // the bars, eased
     void updateMusic();
     bool musicTouch();
     void drawMusic(nxui::Renderer& r);
     void musicControl(int col); // shuffle, previous, play / pause, next, repeat
-    // Spotify in the music player (Settings > Sound > Music player; HOME only):
-    // what plays on a phone, computer or speaker, read every few seconds while
-    // the Music screen or Quick Settings shows it, and their buttons.
+    // Switube's background service in the music screen and Quick Settings.
+    bool switubeOn() const;
+    bool homeMusic() const { return m_settings.music && !switubeOn() && !spotifyOn() && !m_sp.playing; }
+    // The Spotify remote: what plays on your phone, computer or speaker, and its buttons (Settings > Sound).
     bool spotifyOn() const;
-    bool spotifySignedIn() const;
-    bool homeMusic() const { return m_settings.music && !spotifyOn(); } // HOME's own songs play
-    void spotifyDo(Spotify::Cmd c, int value = 0);
-    float spotifyPos() const; // seconds into the song (it moves on from when it was read)
-    void updateSpotify();
-    Spotify::Now m_sp;
-    nxui::Texture m_spCover;
-    // Signing in: a QR code for a phone on the same Wi-Fi.
+    void openSpotify();
+    void closeSpotify();
+    void updateSpotify(float dt);
+    void drawSpotify(nxui::Renderer& r);
     void signInSpotify();
-    void updateSpotifyQr();
     void closeSpotifyQr();
+    void updateSpotifyQr();
     void drawSpotifyQr(nxui::Renderer& r);
-    bool m_spQrOpen = false;
+    bool m_spotifyOpen = false, m_spQrOpen = false;
+    float m_spotifyIn = 1.f;
     std::string m_spQrText;
-    std::vector<std::uint8_t> m_spQr; // its squares, row by row
+    std::vector<std::uint8_t> m_spQr;
     int m_spQrSize = 0;
+    void switubeDo(Switube::Cmd c, int value = 0);
+    float switubePos() const;
+    void updateSwitube();
+    void openSwitubeBrowse(bool online = true, bool playlists = false);
+    void showSwitubePage(const Switube::Page& page);
+    void closePopup();
+    std::function<void()> m_switubeTrackBack;
+    Switube::Now m_sp;
+    bool m_switubeBrowseOpen = false;
+    // The companion app's pairing QR code (Settings > Internet > Pair a phone).
+    void openCompanionQr();
+    void updateCompanionQr();
+    void closeCompanionQr();
+    void drawCompanionQr(nxui::Renderer& r);
+    bool m_qrOpen = false;
+    std::string m_qrText;
+    std::vector<std::uint8_t> m_qr; // its squares, row by row
+    int m_qrSize = 0;
+    // Settings: up and down repeat while held; a finger dragging the rows scrolls them (and the
+    // chosen row stops pulling the list back until the d-pad is used).
+    float m_sheetRepeat = 0.f, m_sheetDragY = 0.f, m_sheetDragFrom = 0.f;
+    bool m_sheetDragging = false, m_sheetFree = false;
 #ifdef SWITCHU_MENU
     Spotify m_spotify;
+    Spotify::Now m_spNow;
+    std::unique_ptr<nxui::Texture> m_spCover;
+    Switube m_switube;
     bool m_spWatch = false;
+    std::string m_switubeQuery;
+    std::uint64_t m_switubeResultGeneration = 0;
+    std::size_t m_switubeResultIndex = 0;
+    std::atomic<bool> m_switubeCoverCancel{true};
+    std::future<std::vector<std::uint8_t>> m_switubeCoverJob;
+    std::string m_switubeCoverUrl;
+    std::map<std::string, std::unique_ptr<nxui::Texture>> m_switubeCovers;
+    void updateSwitubeCovers();
 #endif
     // + > Title picture: the game's pictures to choose from, in a grid.
     bool m_pickOpen = false;
@@ -405,11 +487,68 @@ private:
     struct Achieved {
         std::vector<std::string> said; // "Name (Game)" for each new one
         long long newest = 0;          // the latest time anything was earned
+        struct Unlock {
+            std::string name, game;
+            int tier = 0, points = 0;
+        };
+        std::vector<Unlock> unlocks; // each new one, for its medal card
     };
     static Achieved collectAchievements(const std::vector<PlayStat>& stats, const std::map<std::uint64_t, std::string>& names,
                                         bool every, long long seenAt, std::uint32_t installed);
     std::future<Achieved> m_achJob;
     void openAchievements(const Game& g);
+    // Achievements (openTrophies): medals, points and your level; a medal card drops in when one is earned.
+    struct TrophyRow {
+        std::string name, about, status;
+        int tier = 0, points = 0;
+        bool done = false, heading = false, game = false; // game: a row of Each game (its points, earned)
+        float progress = 0.f;
+    };
+    struct TrophyToast {
+        std::string name, game;
+        int tier = 0, points = 0;
+    };
+    std::vector<TrophyRow> m_trophyRows, m_trophyTabs[3]; // (the tabs: this game, all games, each game)
+    bool m_trophyGamesBuilt = false; // Each game: made the first time it's shown (every game's pack is read)
+    void buildTrophyGames();
+    int m_trophyTab = 1;
+    std::string m_trophyGame; // this game's name (empty: no game chosen, only All games)
+    std::deque<TrophyToast> m_trophyToasts;
+    bool m_trophyOpen = false;
+    int m_trophySel = 0, m_trophyPoints = 0, m_trophyMedals[3] = {};
+    float m_trophyIn = 0.f, m_trophyScroll = 0.f, m_trophyToastAt = -1.f;
+    void openTrophies();
+    // The profile (the avatar: you, your level, the shelf of your best medals, your play) and search (Y).
+    struct ShelfMedal {
+        std::string name;
+        int tier = 0;
+        long long when = 0;
+    };
+    std::vector<ShelfMedal> m_shelf;
+    bool m_profileOpen = false;
+    int m_profileSel = 0, m_profilePlayed = 0, m_profilePoints = 0, m_profileMedals[3] = {};
+    float m_profileIn = 0.f;
+    std::uint64_t m_profileSeconds = 0, m_profileTopSeconds = 0;
+    std::string m_profileName, m_profileTop;
+    void openProfile();
+    struct ProfileUser { // one of the console's accounts, on the profile
+        AccountUidLike uid;
+        std::string name, code; // (code: its friend code, as HOME reads it)
+        std::unique_ptr<nxui::Texture> pic;
+    };
+    std::vector<ProfileUser> m_profileUsers;
+    std::future<std::vector<std::string>> m_profileCodesJob;
+    bool m_profileCodesRead = false;
+    int m_profileRow = 0, m_profileUser = 0; // the row chosen (0 the accounts, 1 the buttons) and the account
+    void profileAccount(int i);
+    int profileButtons() const;
+    void profileButton(int i);
+    void updateProfile();
+    void drawProfile(nxui::Renderer& r);
+    void openSearch();
+    void updateTrophies();
+    void drawTrophies(nxui::Renderer& r);
+    void drawTrophyToast(nxui::Renderer& r);
     std::vector<MenuItem> overallAchievementRows();
     void welcomeBack(const Game& g);        // Achievements > Welcome back, as it starts
     bool m_scanAsked = false;              // Settings > Home > Look for new software
@@ -419,6 +558,16 @@ private:
     bool m_introOpen = false;
     int m_introPage = 0;
     float m_introIn = 0.f;
+    float m_introStepIn = 1.f; // the step's own coming-in (0..1)
+    struct IntroStep {
+        int kind = 0, page = 0;
+    };
+    std::vector<IntroStep> introSteps() const;
+    void enterIntroStep();
+    std::vector<MenuItem> m_introRows;   // its setup step: Settings' own rows
+    int m_introRowSel = 0;
+    std::vector<nxui::Rect> m_introHits; // what can be tapped (the style tiles, the setup rows)
+    void drawStylePreview(nxui::Renderer& r, const nxui::Rect& tile, int style, float a);
     void updateIntro(float dt);
     // Back from a game: its last picture, shrinking into its card as HOME appears.
     std::unique_ptr<nxui::Texture> m_returnTex;
@@ -531,6 +680,117 @@ private:
     void drawCardExtras(nxui::Renderer& r); // after the blur: glass cards, badges, the sheen
     void drawLaunch(nxui::Renderer& r);
     void drawPanel(nxui::Renderer& r, float a);
+    // Settings > Look > Style > Material 3: a rail on the left, a big title, the status as one
+    // button group, the sort modes as chips, and the panel as a round sheet; its colours come
+    // from the chosen game's cover (updateM3). Where each button was drawn is kept for touch.
+    void drawTopBarM3(nxui::Renderer& r, float a);
+    void drawPanelM3(nxui::Renderer& r, float a);
+    void updateM3();
+    bool m3() const { return m_settings.style >= 1 && m_settings.style <= 3 && !m_settings.gameStyle; } // (Soft is Material 3's layout in its own look)
+    // Settings > Customisation > Style > SteamOS: the Steam Deck's home. The art over the top, the name and
+    // play time, a row of covers with the chosen one at the left edge, hints along the bottom; the menu (-)
+    // is a list down the left holding what the top bar and the panel hold in the other styles.
+    bool steam() const { return m_settings.style == 4 && !m_settings.gameStyle; }
+    void drawTopBarSteam(nxui::Renderer& r, float a);
+    void drawPanelSteam(nxui::Renderer& r, float a);
+    void drawDotsSteam(nxui::Renderer& r);
+    void runDotsSteam(int row);
+    int steamPages() const { const int n = static_cast<int>(m_settings.pageOrder.size()); return pageCount() < n ? pageCount() : n; }
+    std::vector<std::pair<nxui::Rect, std::function<void()>>> m_steamHits; // the hints (touch)
+    std::vector<nxui::Rect> m_steamDotsHit;                                 // the menu's rows (touch)
+    float m_dotsRepeatAt = 0.f, m_dotsDragY = 0.f; // the menu: holding up / down repeats; a finger drags the list
+    int m_dotsDragRow = 0;
+    bool m_dotsDragging = false;
+    float m_dotsScroll = -1.f, m_dotsVel = 0.f, m_dotsMax = 0.f, m_dotsLastT = 0.f, m_dotsTouchT = 0.f; // (-1: just opened)
+    bool m_dotsFree = false; // a finger moved the list (it stays there until the d-pad is used)
+    int m_dotsMid = 0;       // the row in the middle of what's shown
+    // SmokeNX: A on a game opens its page first (Settings > Customisation); asked the first time.
+    void openGamePage();
+    void updateGamePage(float dt);
+    void drawGamePage(nxui::Renderer& r);
+    void gamePageDo(int button);
+    void updateAskPlay(float dt);
+    void drawAskPlay(nxui::Renderer& r);
+    bool m_gamePageOpen = false, m_askPlayOpen = false;
+    float m_gamePageIn = 1.f, m_askPlayIn = 1.f;
+    int m_gamePageBtn = 0, m_askPlaySel = 0, m_gamePageDone = 0, m_gamePageTotal = 0;
+    nxui::Rect m_gamePageHits[4]{}, m_askPlayHits[2]{}, m_gamePageCards[2]{}; // (cards: achievements, pictures)
+    struct PageTrophy {
+        std::string name, about;
+        bool earned = false;
+    };
+    std::vector<PageTrophy> m_gamePageTrophies;
+    std::future<std::vector<Pixels>> m_gamePageShotsJob; // this game's newest pictures, small
+    std::vector<std::unique_ptr<nxui::Texture>> m_gamePageShots;
+    int m_gamePageShotCount = -1; // (-1: being read)
+    // SmokeNX's more button: Discord, sort, settings, power and players, in a row under it.
+    void openMore();
+    void updateMore(float dt);
+    void drawMore(nxui::Renderer& r);
+    bool m_moreOpen = false;
+    float m_moreIn = 1.f;
+    int m_moreSel = 0;
+    std::vector<int> m_moreItems;
+    nxui::Rect m_moreHits[6]{};
+    float m_steamBellX = 1000.f;                                            // where the bar's bell was drawn
+    float m_steamTopX[kTopCount]{}; // SmokeNX: where music, sort, settings and power sit in the top bar
+    bool soft() const { return m_settings.style == 2; }
+    bool snow() const { return m_settings.style == 3; } // (Snow: Material 3's layout, black and white only)
+    bool halo() const { return m_settings.layout == 1 && !m_settings.gameStyle && m_settings.style != 4; } // Settings > Look > Layout > Halo
+    float haloFade(int index) const; // Halo: the cards further from the middle fade
+    // The Album's picture growing out of its square in the grid, and back (drawPicker, drawGalleryZoom).
+    float m_galleryOpenAt = -10.f, m_galleryCloseAt = -10.f, m_galleryTexAt = -10.f;
+    nxui::Rect m_galleryFrom{};
+    void closeGalleryView() {
+        stopVideo();
+        m_galleryView = false;
+        m_galleryCloseAt = m_time;
+    }
+    // An Album video playing in the viewer (A): its frames go through three textures in turn.
+    std::unique_ptr<VideoPlayer> m_video;
+    bool m_videoPausedMusic = false; // YouTube Music was playing: paused for the video, back after it
+    std::future<std::string> m_videoCopyJob; // a video in console memory, being copied out to play (albumVideoFile)
+    int m_videoCopyAt = -1;                  // the Album's picture it's for
+    void playVideoFile(const std::string& path);
+    std::unique_ptr<nxui::Texture> m_videoTex[3];
+    int m_videoTexAt = -1;
+    std::vector<std::uint8_t> m_videoPx;
+    void startVideo();
+    void stopVideo();
+    void drawGalleryZoom(nxui::Renderer& r);
+    bool m_keepGlass = false; // drawing the launch, the way back or the lock screen: glass in every Style
+    // A surface: Soft raises it off the background with its shadows (or presses it in); else a plain shape.
+    void softSurface(nxui::Renderer& r, const nxui::Rect& b, float radius, const nxui::Color& face, float a,
+                     bool pressed = false);
+    std::vector<int> bottomSlots() const; // the panel's buttons, left to right (activateBottom's numbers)
+    struct M3Colors {
+        nxui::Color primary, onPrimary, primaryC, onPrimaryC, secondaryC, onSecondaryC, tertiaryC, onTertiaryC,
+            surface, surfaceC, surfaceHigh, onSurface, onSurfaceVar, outline, shadowDark, shadowLight;
+    };
+    M3Colors m_m3{};
+    nxui::Color m_m3Seed{0.f, 0.f, 0.f, 0.f}; // eased towards the chosen cover's colour
+    float m_m3Time = 0.f, m_m3Dt = 0.f;
+    float m_m3Pill = -1.f;   // the rail's page pill: its place among the pages (it slides)
+    nxui::Font m_fHead;      // the big title (loaded the first time Material 3 draws)
+    bool m_headFont = false;
+    nxui::Rect m_topHit[kTopCount]{}, m_chipHit[4]{}, m_bottomHit[5]{};
+    // The rail (drawRailM3): what's on it, narrow or opened out (the three bars), and the d-pad on it.
+    enum RailKind { kRailTop, kRailPage, kRailExtra };
+    enum RailExtra { kXNews, kXUsers, kXPages, kXQuick, kXUpdates, kXClose, kXAchievements, kXSearch }; // (opened out only)
+    struct RailEntry {
+        int kind = kRailTop, value = 0; // kRailTop: a bar button (kTop...); kRailPage: a page; kRailExtra: RailExtra
+    };
+    std::vector<RailEntry> railEntries(bool expanded) const;
+    void setRail(bool open);
+    void toRail();
+    void activateRail(RailEntry e);
+    void navigateM3(int move, bool fresh, bool up, bool down, bool a, bool b);
+    void drawRailM3(nxui::Renderer& r, float a);
+    void drawPowerM3(nxui::Renderer& r);
+    bool m_onRail = false, m_railWant = false; // the focus is on the rail; it's opened out
+    int m_railSel = 0;                        // in railEntries(m_railWant)
+    float m_railOpen = 0.f;                   // 0 narrow .. 1 opened out (eased)
+    std::vector<std::pair<int, nxui::Rect>> m_railHit; // (railEntries index, where it was drawn)
     void drawPopup(nxui::Renderer& r);
     void drawSheet(nxui::Renderer& r);
     void drawRow(nxui::Renderer& r, MenuItem& item, const nxui::Rect& row, bool chosen, float a, bool wide);
@@ -575,6 +835,7 @@ private:
         std::unique_ptr<nxui::Texture> tex;
         float in = 0.f;
         ArtKind kind = ArtKind::Grid; // (a box cover's red band is trimmed, as the full one's)
+        nxui::Color seed{0.f, 0.f, 0.f, 0.f}; // its main colour (Material 3's colours); a = 0: grey
     };
     struct ThumbPixels {
         std::uint64_t id = 0;
@@ -826,6 +1087,7 @@ private:
     std::deque<Job> m_jobs;
     std::vector<Done> m_done;
     std::map<std::uint64_t, int> m_playersIn;
+    int m_linksolIn = -1; // LinkSol's players online (the top bar's count; -1: not known, Nextendo's games added up)
     bool m_playersFresh = false;
     bool m_quit = false;
     // The console sleeps (set under m_mu, then m_cv told): the workers stop
@@ -886,9 +1148,10 @@ private:
     int m_reopenSec = -1, m_reopenRow = 0; // Settings comes back where it was (rememberSheet)
     void rememberSheet();
     AppletLauncher m_launcher;
+    std::string m_pendingNroPath;
     std::uint64_t m_pendingLaunch = 0; // starts once the open game has closed (a game's id, or a .nro's)
     void resumeOpen(int index);
-    void askCloseFirst(std::uint64_t open, const std::string& title, std::uint64_t next);
+    void askCloseFirst(std::uint64_t open, const std::string& title, std::uint64_t next, std::string appletPath = {});
     void syncHomebrewFlag(); // Settings > Home > Keep homebrew open, for the daemon
     void pumpDaemon();
     std::uint64_t hostTitleId() const;
