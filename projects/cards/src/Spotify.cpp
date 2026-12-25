@@ -52,7 +52,7 @@ long request(const std::string& method, const std::string& url, const std::strin
     curl_easy_setopt(c, CURLOPT_NOSIGNAL, 1L);
     curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT, 10L);
     curl_easy_setopt(c, CURLOPT_TIMEOUT, 20L);
-    curl_easy_setopt(c, CURLOPT_USERAGENT, "HomeNX");
+    curl_easy_setopt(c, CURLOPT_USERAGENT, "CardsNX");
     curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, toString);
     curl_easy_setopt(c, CURLOPT_WRITEDATA, &out);
     if (list) curl_easy_setopt(c, CURLOPT_HTTPHEADER, list);
@@ -383,7 +383,7 @@ void Spotify::serveOnce() {
             lk.unlock();
             page(fd, "Signed in", "Go back to your Switch: Spotify is in HOME's music player now.");
         } else {
-            m_loginError = error == "access_denied" ? tr("You didn't allow HomeNX on Spotify's page.") : trf("Spotify said: {error}", {error});
+            m_loginError = error == "access_denied" ? tr("You didn't allow CardsNX on Spotify's page.") : trf("Spotify said: {error}", {error});
             m_login = Login::Failed;
             lk.unlock();
             page(fd, "Not signed in", "Try again from your Switch.");
@@ -391,7 +391,7 @@ void Spotify::serveOnce() {
         m_cv.notify_all();
     } else {
         lk.unlock();
-        page(fd, "HomeNX", "Start the Spotify sign-in from your Switch's Settings first.");
+        page(fd, "CardsNX", "Start the Spotify sign-in from your Switch's Settings first.");
     }
     close(fd);
 }
