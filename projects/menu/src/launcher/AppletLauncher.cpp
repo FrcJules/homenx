@@ -342,7 +342,7 @@ void AppletLauncher::installBundledApps() {
     // time of both files are kept: while neither changed, it still matches. An
     // update replaces the source and a file put there by hand changes the target,
     // and either one gets the full comparison again. Without write times (0), always.
-    constexpr const char* kStamp = "sdmc:/config/SwitchU/bundled_apps.stamp";
+    constexpr const char* kStamp = "sdmc:/config/CardsNX/bundled_apps.stamp";
     auto stampLine = [](const char* source, const char* target) {
         struct stat src{}, dst{};
         if (stat(source, &src) != 0 || stat(target, &dst) != 0 || src.st_mtime == 0 || dst.st_mtime == 0)
